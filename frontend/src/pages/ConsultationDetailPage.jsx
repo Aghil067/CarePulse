@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Download } from 'lucide-react';
 import ScanEvidence from '../components/ScanEvidence';
 import RecordAssistant from '../components/RecordAssistant';
+import EvidenceReplay from '../components/EvidenceReplay';
 import API, { download, errorMessage } from '../services/api';
 import { displayDate } from './DashboardPage';
 
@@ -40,6 +41,7 @@ export default function ConsultationDetailPage() {
       <button className="button secondary" disabled={busy} onClick={() => act(() => download(API.get(`/consultations/${id}/evidence`, { responseType: 'blob' }), 'carepulse-evidence.json'))}><Download size={16} /> Evidence JSON without notes</button>
       <Link className="button secondary" to="/compare" state={{ left: id }}>Compare intake</Link>
     </div>
+    <EvidenceReplay key={id} record={record} />
     <section className="panel stack">
       <div className="section-bar"><h2>Processing summary</h2><span className="badge">{record.aiResponse.engine}</span></div>
       <p>{record.aiResponse.findingsSummary}</p>

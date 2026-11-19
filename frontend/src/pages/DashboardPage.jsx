@@ -1,6 +1,6 @@
 import { useContext, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, AudioLines, FileScan, Layers3, Plus, Search } from 'lucide-react';
+import { ArrowRight, AudioLines, FileScan, Fingerprint, Layers3, Plus, Search } from 'lucide-react';
 import { AuthContext } from '../context/AuthContext';
 import API, { errorMessage } from '../services/api';
 
@@ -32,6 +32,10 @@ export default function DashboardPage() {
         <Link className="button" to="/new-consultation"><Plus size={18} /> New intake</Link>
       </section>
       {error && <p className="notice error" role="alert">{error}</p>}
+      <section className="panel section-bar">
+        <div><h2><Fingerprint size={21} /> Evidence Replay</h2><p>Switch off an input and see which terms still appear in the summary.</p></div>
+        <Link className="button secondary" to={records?.length ? `/consultation/${records[0]._id}` : '/new-consultation'}>{records?.length ? 'Replay latest intake' : 'Start an intake'} <ArrowRight size={16} /></Link>
+      </section>
       <section className="metric-grid" aria-label="Saved intake counts">
         {stats.map(([label, value, Icon]) => <article className="panel metric" key={label}><Icon size={18} /><strong>{value ?? '—'}</strong><span>{label}</span></article>)}
       </section>

@@ -133,6 +133,37 @@ router.get('/:id/assistant', gateway(async (req, res) => {
   res.set('Cache-Control', 'private, no-store').json({ answer, evidence });
 }));
 
+router.post('/:id/replay', gateway(async (req, res) => {
+  const record = await findConsultation(req.params.id, req.user.id);
+  if (!record) return res.status(404).json({ message: 'Consultation not found.' });
+
+  const inputs = {
+    typed_notes: ['symptomsText', record.symptomsText],
+    voice_transcript: ['speechTranscript', record.speechTranscript],
+    uploaded_image: ['imageAnalysis', record.imageAnalysis],
+  };
+  const available = Object.keys(inputs).filter(source => Boolean(inputs[source][1]));
+  const requested = req.body?.sources;
+  if (!Array.isArray(requested) || !requested.length || requested.length > available.length ||
+      new Set(requested).size !== requested.length || requested.some(source => !available.includes(source))) {
+    return res.status(422).json({ message: 'Select at least one available source from this intake.' });
+  }
+
+  const payload = sources => Object.fromEntries(sources.map(source => inputs[source]));
+  const baseline = await summarize(payload(available));
+  const replay = requested.length === available.length ? baseline : await summarize(payload(requested));
+  const remaining = new Set(replay.extractedSymptoms);
+  const seen = new Set(baseline.extractedSymptoms);
+  res.set('Cache-Control', 'private, no-store').json({
+    baseline: baseline.findingsSummary,
+    replay: replay.findingsSummary,
+    matches: replay.explanation.matches,
+    removed: baseline.extractedSymptoms.filter(label => !remaining.has(label)),
+    retained: replay.extractedSymptoms.filter(label => seen.has(label)),
+    scanIncluded: requested.includes('uploaded_image'),
+  });
+}));
+
 router.post('/:id/review-notes', gateway(async (req, res) => {
   const text = typeof req.body.text === 'string' ? req.body.text.trim() : '';
   if (!text || text.length > 1500) return res.status(422).json({ message: 'Enter a review note of 1–1,500 characters.' });

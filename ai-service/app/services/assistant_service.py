@@ -24,7 +24,7 @@ class MultimodalAssistantService:
 
         sources = {"typed_notes": text, "voice_transcript": transcript}
         matches = [
-            {"label": label, "source": source, "excerpt": match.group()}
+            {"label": label, "source": source, "excerpt": match.group(), "start": match.start(), "end": match.end()}
             for source, value in sources.items()
             for label, pattern in KEYWORDS.items()
             if (match := re.search(pattern, value, re.IGNORECASE))
