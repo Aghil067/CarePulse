@@ -26,6 +26,7 @@ export default function EvidencePage() {
         <div><dt>Record API</dt><dd>{api ? `Online · ${api.store}` : checks ? 'Unavailable' : 'Checking'}</dd></div>
         <div><dt>Python processing</dt><dd>{processing ? 'Online' : checks ? 'Unavailable' : 'Checking'}</dd></div>
         <div><dt>Image measurements</dt><dd>{processing?.scanQuality || 'Unavailable'}</dd></div>
+        <div><dt>Voice AI conversation</dt><dd>{processing?.voiceAssistant || 'Unavailable'}</dd></div>
         <div><dt>Multimodal summary</dt><dd>{processing?.summary || 'Unavailable'}</dd></div>
         <div><dt>Browser dictation</dt><dd>{speech ? 'Browser API present' : 'Browser API unavailable'}</dd></div>
         <div><dt>Windows offline dictation</dt><dd>{processing?.speechEngines?.find(engine => engine.id === 'windows_dictation')?.model || 'Unavailable'}</dd></div>

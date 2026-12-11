@@ -105,6 +105,7 @@ router.get('/:id/assistant', gateway(async (req, res) => {
   const scan = record.imageAnalysis;
   const matches = record.explanation?.matches ?? [];
   const topic = req.query.topic;
+  const freeQuery = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
   let answer;
   let evidence = [];
   if (topic === 'symptoms') {
@@ -115,7 +116,7 @@ router.get('/:id/assistant', gateway(async (req, res) => {
   } else if (topic === 'scan') {
     answer = scan?.scanStatus === 'inference_completed'
       ? `The detector returned ${scan.detections.length} candidate boxes.`
-      : scan ? 'This scan has technical image measurements. Detector inference was unavailable.' : 'This intake has no attached scan.';
+      : scan ? 'This scan has technical image measurements and OpenCV diagnostic views. Detector inference was unavailable.' : 'This intake has no attached scan.';
     if (scan) evidence = [{ label: scan.supportedDomain, source: 'uploaded_image', excerpt: `${scan.quality.width} × ${scan.quality.height} pixels` }];
   } else if (topic === 'coverage') {
     const inputs = new Set(record.explanation?.usedInputs ?? []);
@@ -127,8 +128,43 @@ router.get('/:id/assistant', gateway(async (req, res) => {
       { label: 'Profile snapshot', source: 'profile', excerpt: fields.length ? `${fields.length} fields included` : 'Missing' },
     ];
     answer = 'Review which inputs were present when this intake was processed.';
+  } else if (freeQuery) {
+    if (/\b(?:scan|image|x-ray|xray|skin|wound|sharp|exposure|pixel|fingerprint|sha)\b/.test(freeQuery)) {
+      if (!scan) {
+        answer = 'This intake does not have an attached scan.';
+      } else {
+        const sharpness = scan.assessment?.sharpnessLabel ? ` Quality: ${scan.assessment.sharpnessLabel}, ${scan.assessment.exposureLabel}.` : '';
+        answer = `${scan.supportedDomain} scan (${scan.quality.width} × ${scan.quality.height} px, SHA-256 ${scan.sha256.slice(0, 12)}…).${sharpness} ${scan.scanStatus === 'inference_completed' ? `Detector returned ${scan.detections.length} boxes.` : 'Processed with OpenCV technical measurements.'}`;
+        evidence = [{ label: scan.supportedDomain, source: 'uploaded_image', excerpt: `${scan.quality.width} × ${scan.quality.height} px` }];
+      }
+    } else if (/\b(?:profile|age|allerg|condition|medication|gender|history)\b/.test(freeQuery)) {
+      const snap = record.patientProfileSnapshot || {};
+      const entries = Object.entries(snap).filter(([, v]) => v != null && (!Array.isArray(v) || v.length));
+      if (!entries.length) {
+        answer = 'No verified profile snapshot fields were saved at the time of this intake.';
+      } else {
+        answer = `Profile snapshot at intake: ${entries.map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v}`).join('; ')}.`;
+        evidence = entries.map(([k, v]) => ({ label: k, source: 'profile', excerpt: Array.isArray(v) ? v.join(', ') : String(v) }));
+      }
+    } else if (/\b(?:note|review|timeline|doctor|clinician)\b/.test(freeQuery)) {
+      const notes = record.reviewNotes || [];
+      answer = notes.length
+        ? `There ${notes.length === 1 ? 'is 1 review note' : `are ${notes.length} review notes`}. Latest: "${notes[notes.length - 1].text}"`
+        : 'No clinician or reviewer notes have been added to this intake yet.';
+      if (record.symptomsText) evidence.push({ label: 'Typed notes', source: 'typed_notes', excerpt: record.symptomsText.slice(0, 90) });
+    } else {
+      const terms = [...new Set(matches.map(m => m.label))];
+      answer = `${record.aiResponse?.findingsSummary || 'Summary recorded.'} ${terms.length ? `Matched terms: ${terms.join(', ')}.` : ''}`.trim();
+      evidence = matches.map(({ label, source, excerpt }) => ({ label, source, excerpt }));
+      if (!evidence.length && record.symptomsText) {
+        evidence.push({ label: 'Typed notes', source: 'typed_notes', excerpt: record.symptomsText.slice(0, 90) });
+      }
+      if (!evidence.length && record.speechTranscript) {
+        evidence.push({ label: 'Reviewed transcript', source: 'voice_transcript', excerpt: record.speechTranscript.slice(0, 90) });
+      }
+    }
   } else {
-    return res.status(422).json({ message: 'Choose a question about symptom mentions, the scan, or input coverage.' });
+    return res.status(422).json({ message: 'Choose a question or type a query about this intake.' });
   }
   res.set('Cache-Control', 'private, no-store').json({ answer, evidence });
 }));

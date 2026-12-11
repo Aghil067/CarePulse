@@ -1,5 +1,7 @@
+import base64
 import hashlib
 import importlib.util
+import math
 import os
 import time
 from functools import lru_cache
@@ -42,6 +44,63 @@ def file_hash(path):
     return digest.hexdigest()
 
 
+def encode_preview(bgr_image, max_dim=480):
+    h, w = bgr_image.shape[:2]
+    scale = min(1.0, max_dim / max(w, h))
+    resized = cv2.resize(bgr_image, (max(1, int(w * scale)), max(1, int(h * scale))), interpolation=cv2.INTER_AREA) if scale < 1.0 else bgr_image
+    ok, buf = cv2.imencode(".jpg", resized, [int(cv2.IMWRITE_JPEG_QUALITY), 82])
+    if not ok:
+        return None
+    return "data:image/jpeg;base64," + base64.b64encode(buf.tobytes()).decode("ascii")
+
+
+def build_scan_visuals(image, gray):
+    clahe = cv2.createCLAHE(clipLimit=2.5, tileGridSize=(8, 8))
+    enhanced_gray = clahe.apply(gray)
+    clahe_bgr = cv2.cvtColor(enhanced_gray, cv2.COLOR_GRAY2BGR)
+
+    edges = cv2.Laplacian(cv2.GaussianBlur(gray, (3, 3), 0), cv2.CV_16S, ksize=3)
+    abs_edges = cv2.convertScaleAbs(edges)
+    edges_bgr = cv2.applyColorMap(abs_edges, cv2.COLORMAP_OCEAN)
+
+    luminance_bgr = cv2.applyColorMap(enhanced_gray, cv2.COLORMAP_VIRIDIS)
+
+    hist_vals = cv2.calcHist([gray], [0], None, [16], [0, 256]).flatten()
+    total_pixels = max(1, int(gray.size))
+    histogram = [
+        {"range": f"{i * 16}-{i * 16 + 15}", "pct": round(float(val) * 100.0 / total_pixels, 2)}
+        for i, val in enumerate(hist_vals)
+    ]
+
+    mean_val = float(gray.mean())
+    std_val = float(gray.std())
+    lap_var = float(cv2.Laplacian(gray, cv2.CV_64F).var())
+
+    sharpness = "Sharp" if lap_var >= 140 else "Moderate" if lap_var >= 45 else "Soft / Low edge detail"
+    exposure = "Underexposed / Dark" if mean_val < 55 else "Overexposed / Bright" if mean_val > 205 else "Balanced exposure"
+    contrast = "High dynamic range" if std_val >= 55 else "Moderate contrast" if std_val >= 28 else "Low contrast"
+
+    b, g, r = cv2.split(image)
+    chroma_diff = float(np.mean(np.abs(b.astype(np.int16) - r.astype(np.int16))))
+    color_mode = "Grayscale / Monochrome" if chroma_diff < 3.5 else "Color RGB"
+
+    h, w = image.shape[:2]
+    divisor = math.gcd(w, h) or 1
+    assessment = {
+        "sharpnessLabel": sharpness,
+        "exposureLabel": exposure,
+        "contrastLabel": contrast,
+        "colorMode": color_mode,
+        "aspectRatio": f"{w // divisor}:{h // divisor}",
+    }
+    previews = {
+        "clahe": encode_preview(clahe_bgr),
+        "edges": encode_preview(edges_bgr),
+        "luminanceMap": encode_preview(luminance_bgr),
+    }
+    return assessment, histogram, previews
+
+
 class MedicalYOLOService:
     def capabilities(self):
         return {
@@ -64,6 +123,7 @@ class MedicalYOLOService:
             raise ValueError("Upload a valid JPEG or PNG image")
         height, width = image.shape[:2]
         gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+        assessment, histogram, previews = build_scan_visuals(image, gray)
         result = {
             "success": True,
             "supportedDomain": domain,
@@ -77,6 +137,9 @@ class MedicalYOLOService:
                 "intensityStdDev": round(float(gray.std()), 2),
                 "laplacianVariance": round(float(cv2.Laplacian(gray, cv2.CV_64F).var()), 2),
             },
+            "assessment": assessment,
+            "histogram": histogram,
+            "previews": previews,
             "detections": [],
         }
         checkpoint = checkpoint_for(domain)

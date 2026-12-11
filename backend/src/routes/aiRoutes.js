@@ -7,6 +7,9 @@ const { randomUUID } = require('node:crypto');
 const path = require('node:path');
 const { auth } = require('../middleware/auth');
 const fileStore = require('../utils/fileStore');
+const Consultation = require('../models/Consultation');
+const PatientProfile = require('../models/PatientProfile');
+const { getIsConnected } = require('../config/db');
 
 const router = express.Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
@@ -95,6 +98,49 @@ router.post('/health-assistant', auth, gateway(async (req, res) => {
   const imageAnalysis = scanId ? findScan(scanId, req.user.id)?.analysis : null;
   if (scanId && !imageAnalysis) return res.status(404).json({ message: 'Scan not found.' });
   res.json(await summarize({ symptomsText, speechTranscript, imageAnalysis }));
+}));
+
+router.post('/voice-chat', auth, gateway(async (req, res) => {
+  const userId = req.user.id;
+  const { message = '', language = 'en', history = [] } = req.body || {};
+  const profile = getIsConnected()
+    ? await PatientProfile.findOne({ userId }).lean()
+    : fileStore.findOne('patientProfiles', { userId });
+  const profileFields = ['fullName', 'age', 'gender', 'bloodGroup', 'existingConditions', 'allergies', 'medications'];
+  const patientProfile = profile?.verifiedAt
+    ? Object.fromEntries(profileFields.filter(key => profile[key] != null).map(key => [key, profile[key]]))
+    : { fullName: req.user.name || '' };
+
+  const records = getIsConnected()
+    ? await Consultation.find({ userId, provenanceVersion: 2 }).sort({ createdAt: -1 }).limit(5).lean()
+    : fileStore.find('consultations', { userId, provenanceVersion: 2 })
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .slice(0, 5);
+
+  const recentConsultations = records.map(item => ({
+    id: item._id,
+    title: item.title,
+    createdAt: item.createdAt,
+    extractedSymptoms: [...new Set((item.explanation?.matches || []).map(match => match.label))],
+    imageAnalysis: item.imageAnalysis || null,
+  }));
+
+  const safeHistory = Array.isArray(history) ? history.slice(-16) : [];
+  const response = await python.post('/voice-chat', {
+    message: typeof message === 'string' ? message.slice(0, 2000) : '',
+    language,
+    history: safeHistory,
+    patientProfile,
+    recentConsultations,
+  });
+  res.json(response.data);
+}));
+
+router.post('/voice-tts', auth, gateway(async (req, res) => {
+  const { text = '', gender = 'Female', rate = 0 } = req.body || {};
+  const response = await python.post('/voice-tts', { text, gender, rate }, { responseType: 'arraybuffer' });
+  res.set('Cache-Control', 'private, no-store');
+  res.type('audio/wav').send(Buffer.from(response.data));
 }));
 
 module.exports = router;

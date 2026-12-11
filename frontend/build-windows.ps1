@@ -9,7 +9,12 @@ if (!(Test-Path -LiteralPath $compiler -PathType Leaf)) {
 
 $build = Join-Path $PSScriptRoot 'dist'
 New-Item -ItemType Directory -Path $build -Force | Out-Null
-& $compiler src/main.jsx --bundle --minify --format=esm --jsx=automatic --define:process.env.NODE_ENV=`"production`" --outfile=dist/carepulse.js
+$defineNodeEnv = if ($PSVersionTable.PSVersion.Major -ge 7) {
+    '--define:process.env.NODE_ENV="production"'
+} else {
+    '--define:process.env.NODE_ENV=\"production\"'
+}
+& $compiler src/main.jsx --bundle --minify --format=esm --jsx=automatic $defineNodeEnv --outfile=dist/carepulse.js
 if ($LASTEXITCODE -ne 0) { throw 'Frontend compilation failed.' }
 
 $html = (Get-Content -Raw -LiteralPath 'index.html').Replace('/src/main.jsx', '/carepulse.js')
